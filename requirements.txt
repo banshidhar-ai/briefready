@@ -1,0 +1,5 @@
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-dotenv>=1.0.1
+# Optional: uncomment if using Adaption AI with ADAPTION_API_KEY
+# adaption

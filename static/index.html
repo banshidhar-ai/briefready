@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BriefReady — Client Request to Structured Brief</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">BR</span>
+        <div>
+          <h1>BriefReady</h1>
+          <p class="subtitle">Turn raw client requests into structured, ambiguity-checked briefs</p>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span id="engine-badge" class="engine-badge hidden"></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="split-layout">
+    <!-- Left Pane: Original Request -->
+    <section class="pane pane-left" aria-labelledby="left-pane-title">
+      <div class="pane-header">
+        <div>
+          <h2 id="left-pane-title">1. Original Request</h2>
+          <p class="pane-hint">Paste raw client chat or email text</p>
+        </div>
+        <div class="pane-actions">
+          <button type="button" id="load-example-btn" class="btn btn-secondary">Load Example</button>
+          <button type="button" id="unlock-btn" class="btn btn-secondary hidden">Unlock &amp; Edit</button>
+        </div>
+      </div>
+
+      <div id="input-stage" class="input-stage">
+        <label for="request-textarea" class="sr-only">Client request text</label>
+        <textarea
+          id="request-textarea"
+          class="request-textarea"
+          placeholder="Paste a client message here (e.g., &quot;Build a modern website quickly.&quot;)..."
+          rows="12"
+        ></textarea>
+        <div class="input-footer">
+          <span class="shortcut-hint">Tip: Press Ctrl+Enter (or Cmd+Enter) to analyze</span>
+          <button type="button" id="analyze-btn" class="btn btn-primary">Analyze Request</button>
+        </div>
+        <p id="error-banner" class="error-banner hidden" role="alert"></p>
+      </div>
+
+      <div id="locked-stage" class="locked-stage hidden">
+        <div class="locked-bar">
+          <span class="lock-pill">Locked Verbatim</span>
+          <span class="legend-amber"><mark class="vague-highlight">Highlighted</mark> = vague wording</span>
+        </div>
+        <div id="verbatim-display" class="verbatim-display" aria-label="Locked original request with vague terms highlighted"></div>
+      </div>
+    </section>
+
+    <!-- Right Pane: Structured BriefReady Output -->
+    <section class="pane pane-right" aria-labelledby="right-pane-title">
+      <div class="pane-header">
+        <div>
+          <h2 id="right-pane-title">2. Structured BriefReady Output</h2>
+          <p class="pane-hint">Verified quotes, ambiguity flags, and client-ready questions</p>
+        </div>
+        <div id="summary-pills" class="summary-pills hidden">
+          <span id="pill-confirmed" class="pill pill-green">0 Confirmed</span>
+          <span id="pill-unclear" class="pill pill-amber">0 Unclear</span>
+          <span id="pill-missing" class="pill pill-red">0 Missing</span>
+        </div>
+      </div>
+
+      <div id="empty-output" class="empty-output">
+        <div class="empty-card">
+          <h3>Ready to review a client request</h3>
+          <p>Paste a message on the left or click <strong>Load Example</strong>, then click <strong>Analyze Request</strong>.</p>
+          <ul>
+            <li><span class="badge badge-green">Confirmed</span> Exact quotes backed by the client's words</li>
+            <li><span class="badge badge-amber">Unclear</span> Vague terms flagged with why they need clarity</li>
+            <li><span class="badge badge-red">Missing</span> 6 core brief dimensions checked — never invented</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="output-content" class="output-content hidden">
+        <!-- Status Breakdown -->
+        <section class="card" aria-labelledby="status-heading">
+          <h3 id="status-heading" class="card-title">Status Breakdown</h3>
+
+          <div class="status-group">
+            <h4 class="status-label">
+              <span class="badge badge-green">Confirmed</span>
+              <span class="status-desc">Explicitly stated in the original request</span>
+            </h4>
+            <ul id="confirmed-list" class="status-list"></ul>
+          </div>
+
+          <div class="status-group">
+            <h4 class="status-label">
+              <span class="badge badge-amber">Unclear</span>
+              <span class="status-desc">Vague wording requiring clarification</span>
+            </h4>
+            <ul id="unclear-list" class="status-list"></ul>
+          </div>
+
+          <div class="status-group">
+            <h4 class="status-label">
+              <span class="badge badge-red">Missing</span>
+              <span class="status-desc">Core dimensions not explicitly stated</span>
+            </h4>
+            <ul id="missing-list" class="status-list"></ul>
+          </div>
+        </section>
+
+        <!-- Editable Draft Brief & Deliverables Checklist -->
+        <section class="card" aria-labelledby="brief-heading">
+          <div class="card-header-row">
+            <h3 id="brief-heading" class="card-title">Editable Draft Brief &amp; Deliverables</h3>
+            <button type="button" id="copy-brief-btn" class="btn btn-secondary btn-sm">Copy Brief</button>
+          </div>
+          <p class="field-help">Contains only confirmed details and "To be confirmed" for unresolved items. Edit freely before sending.</p>
+          <label for="draft-brief-textarea" class="sr-only">Editable draft brief</label>
+          <textarea id="draft-brief-textarea" class="draft-textarea" rows="9"></textarea>
+
+          <div class="deliverables-block">
+            <div class="deliverables-header">
+              <h4>Deliverables Checklist</h4>
+              <button type="button" id="add-deliverable-btn" class="btn-link">+ Add item</button>
+            </div>
+            <ul id="deliverables-list" class="deliverables-list"></ul>
+          </div>
+        </section>
+
+        <!-- Prioritised Client Questions -->
+        <section class="card" aria-labelledby="questions-heading">
+          <div class="card-header-row">
+            <h3 id="questions-heading" class="card-title">Prioritised Client Questions</h3>
+            <button type="button" id="copy-questions-btn" class="btn btn-secondary btn-sm">Copy Questions</button>
+          </div>
+          <p class="field-help">Numbered, editable questions ready to send to your client.</p>
+          <ol id="questions-list" class="questions-list"></ol>
+          <button type="button" id="add-question-btn" class="btn-link">+ Add question</button>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
