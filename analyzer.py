@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -640,6 +641,8 @@ def get_llm_config() -> dict[str, str] | None:
     if not api_key:
         return None
 
+    api_key = api_key.strip().strip('"').strip("'")
+
     default_urls = {
         "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "groq": "https://api.groq.com/openai/v1",
@@ -857,19 +860,19 @@ def analyze_request(
     except urllib.error.HTTPError as e:
         err_body = ""
         try:
-            err_body = e.read().decode("utf-8", errors="replace")
+            err_body = e.read().decode("utf-8", errors="replace").strip()
         except Exception:
             pass
-        print(
-            f"[Live AI Error] {type(e).__name__} HTTP {e.code} ({e.reason}) "
-            f"base_url={config['base_url']} model={config['model']} body={err_body}",
-            flush=True,
-        )
+        detail = f"HTTP {e.code}: {err_body[:100]}" if err_body else f"HTTP {e.code}: {e.reason}"
+        msg = f"[Live AI ERROR] {type(e).__name__}: {detail} (url={config['base_url']}/chat/completions, model={config['model']})"
+        print(msg, flush=True)
+        print(msg, file=sys.stderr, flush=True)
+        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable ({detail[:120]})"
         return fallback
     except Exception as e:
-        print(
-            f"[Live AI Error] {type(e).__name__}: {e} "
-            f"(base_url={config['base_url']}, model={config['model']})",
-            flush=True,
-        )
+        detail = f"{type(e).__name__}: {str(e)[:120]}"
+        msg = f"[Live AI ERROR] {type(e).__name__}: {e} (url={config['base_url']}/chat/completions, model={config['model']})"
+        print(msg, flush=True)
+        print(msg, file=sys.stderr, flush=True)
+        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable ({detail})"
         return fallback
