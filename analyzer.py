@@ -799,7 +799,7 @@ def _resolve_model(config: dict[str, str]) -> str:
             if not any(tok in m.lower() for tok in excluded_tokens)
         ]
         chosen = (
-            next((m for m in text_models if "flash" in m.lower() and "lite" not in m.lower()), None)
+            next((m for m in text_models if "flash-lite" in m.lower()), None)
             or next((m for m in text_models if "flash" in m.lower()), None)
             or next((m for m in text_models if "gemini" in m.lower()), None)
         )
@@ -853,7 +853,7 @@ def _analyze_with_llm(
     )
 
     print(f"[Live AI] calling model={model} url={url}", flush=True)
-    with urllib.request.urlopen(req, timeout=8) as resp:
+    with urllib.request.urlopen(req, timeout=25) as resp:
         raw_body = resp.read().decode("utf-8")
     print(f"[Live AI] response received len={len(raw_body)}", flush=True)
 
