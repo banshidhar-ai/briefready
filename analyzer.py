@@ -793,12 +793,15 @@ def _resolve_model(config: dict[str, str]) -> str:
             for item in data.get("data", [])
             if isinstance(item, dict) and item.get("id")
         ]
-        chosen = next(
-            (m for m in model_ids if "flash" in m.lower()),
-            None,
-        ) or next(
-            (m for m in model_ids if "gemini" in m.lower()),
-            None,
+        excluded_tokens = ("tts", "audio", "image", "imagen", "veo", "embed", "vision", "live")
+        text_models = [
+            m for m in model_ids
+            if not any(tok in m.lower() for tok in excluded_tokens)
+        ]
+        chosen = (
+            next((m for m in text_models if "flash" in m.lower() and "lite" not in m.lower()), None)
+            or next((m for m in text_models if "flash" in m.lower()), None)
+            or next((m for m in text_models if "gemini" in m.lower()), None)
         )
         if not chosen:
             raise ValueError(f"No Gemini/flash models returned by {models_url}")
