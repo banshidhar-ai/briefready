@@ -21,6 +21,8 @@ CORE_DIMENSIONS = [
 
 VALID_PROJECT_TYPES = ("website", "mobile_app", "graphic_ui")
 
+_CACHED_MODEL: str | None = None
+
 
 @dataclass(frozen=True)
 class VagueRule:
@@ -660,6 +662,7 @@ def get_llm_config() -> dict[str, str] | None:
 
     return {
         "api_key": api_key,
+        "provider": provider,
         "base_url": base_url.rstrip("/"),
         "model": model,
         "display_model": _format_model_display(model),
@@ -765,6 +768,46 @@ def _validate_and_normalize_ai_result(
     }
 
 
+def _resolve_model(config: dict[str, str]) -> str:
+    """Resolve and cache an available model ID via a one-time /models lookup."""
+    global _CACHED_MODEL
+    explicit_model = os.getenv("LLM_MODEL", "").strip() or os.getenv("GEMINI_MODEL", "").strip()
+    if explicit_model:
+        return explicit_model
+
+    if config.get("provider") != "gemini":
+        return config["model"]
+
+    if _CACHED_MODEL is None:
+        models_url = f"{config['base_url']}/models"
+        req = urllib.request.Request(
+            models_url,
+            headers={"Authorization": f"Bearer {config['api_key']}"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        model_ids = [
+            str(item.get("id", "")).strip()
+            for item in data.get("data", [])
+            if isinstance(item, dict) and item.get("id")
+        ]
+        chosen = next(
+            (m for m in model_ids if "flash" in m.lower()),
+            None,
+        ) or next(
+            (m for m in model_ids if "gemini" in m.lower()),
+            None,
+        )
+        if not chosen:
+            raise ValueError(f"No Gemini/flash models returned by {models_url}")
+        _CACHED_MODEL = chosen.split("/")[-1]
+
+    print(f"[Live AI] resolved model={_CACHED_MODEL}", flush=True)
+    return _CACHED_MODEL
+
+
 def _analyze_with_llm(
     request_text: str,
     project_type: str,
@@ -772,6 +815,9 @@ def _analyze_with_llm(
     fallback: dict[str, Any],
 ) -> dict[str, Any]:
     """Call any OpenAI-compatible chat completions endpoint and verify quotes strictly."""
+    model = _resolve_model(config)
+    display_model = _format_model_display(model)
+
     type_label = PROJECT_TEMPLATES[project_type]["label"]
     prompt = (
         f"Analyze this raw client request for a '{type_label}' project and return ONLY valid JSON with keys "
@@ -787,7 +833,7 @@ def _analyze_with_llm(
     url = f"{config['base_url']}/chat/completions"
     payload = json.dumps(
         {
-            "model": config["model"],
+            "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.1,
         }
@@ -803,7 +849,7 @@ def _analyze_with_llm(
         method="POST",
     )
 
-    print(f"[Live AI] calling model={config['model']} url={url}", flush=True)
+    print(f"[Live AI] calling model={model} url={url}", flush=True)
     with urllib.request.urlopen(req, timeout=8) as resp:
         raw_body = resp.read().decode("utf-8")
     print(f"[Live AI] response received len={len(raw_body)}", flush=True)
@@ -819,7 +865,7 @@ def _analyze_with_llm(
         request_text,
         project_type,
         fallback,
-        config["display_model"],
+        display_model,
     )
 
 
@@ -873,9 +919,7 @@ def analyze_request(
             file=sys.stderr,
             flush=True,
         )
-        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable (HTTPError {e.code})"
         return fallback
     except Exception as e:
         print(f"[Live AI ERROR] {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable ({type(e).__name__})"
         return fallback
