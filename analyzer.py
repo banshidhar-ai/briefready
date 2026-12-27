@@ -670,12 +670,13 @@ def get_llm_config() -> dict[str, str] | None:
 
 
 def _strip_json_fences(raw_text: str) -> str:
-    """Remove optional ```json ... ``` markdown fences around LLM JSON output."""
-    cleaned = raw_text.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-    return cleaned.strip()
+    """Remove optional ```json ... ``` markdown fences and isolate the outer JSON object."""
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.IGNORECASE).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        return cleaned[start : end + 1]
+    return cleaned
 
 
 def _validate_and_normalize_ai_result(
@@ -839,6 +840,7 @@ def _analyze_with_llm(
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.1,
+            "response_format": {"type": "json_object"},
         }
     ).encode("utf-8")
 
@@ -859,7 +861,15 @@ def _analyze_with_llm(
 
     body = json.loads(raw_body)
     content = body["choices"][0]["message"]["content"]
-    parsed = json.loads(_strip_json_fences(content))
+    try:
+        parsed = json.loads(_strip_json_fences(content))
+    except json.JSONDecodeError:
+        print(
+            f"[Live AI ERROR] JSONDecodeError raw_content={content[:500]!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+        raise
     if not isinstance(parsed, dict):
         return fallback
 
