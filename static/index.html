@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="app-header">
+  <header class="app-header no-print">
     <div class="header-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">BR</span>
@@ -17,7 +17,7 @@
         </div>
       </div>
       <div class="header-meta">
-        <span id="engine-badge" class="engine-badge hidden"></span>
+        <span id="engine-badge" class="engine-badge hidden" role="status" aria-live="polite"></span>
       </div>
     </div>
   </header>
@@ -28,21 +28,42 @@
       <div class="pane-header">
         <div>
           <h2 id="left-pane-title">1. Original Request</h2>
-          <p class="pane-hint">Paste raw client chat or email text</p>
+          <p class="pane-hint">Choose a project template and paste raw client text</p>
         </div>
-        <div class="pane-actions">
+        <div class="pane-actions no-print">
           <button type="button" id="load-example-btn" class="btn btn-secondary">Load Example</button>
           <button type="button" id="unlock-btn" class="btn btn-secondary hidden">Unlock &amp; Edit</button>
         </div>
       </div>
 
-      <div id="input-stage" class="input-stage">
+      <!-- Controls: Project-Type Selector & Analysis Mode Toggle -->
+      <div class="controls-bar no-print">
+        <div class="control-group">
+          <span class="control-label" id="template-label">Project Type</span>
+          <div class="segmented-control" role="radiogroup" aria-labelledby="template-label">
+            <button type="button" class="seg-btn active" data-project-type="website" aria-checked="true" role="radio">Website</button>
+            <button type="button" class="seg-btn" data-project-type="mobile_app" aria-checked="false" role="radio">Mobile App</button>
+            <button type="button" class="seg-btn" data-project-type="graphic_ui" aria-checked="false" role="radio">Graphic / UI Design</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="control-label" id="mode-label">Analysis Mode</span>
+          <div class="segmented-control" role="radiogroup" aria-labelledby="mode-label">
+            <button type="button" class="seg-btn active" data-ai-mode="false" aria-checked="true" role="radio">Deterministic (Default)</button>
+            <button type="button" class="seg-btn" data-ai-mode="true" aria-checked="false" role="radio">Live AI</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="input-stage" class="input-stage no-print">
         <label for="request-textarea" class="sr-only">Client request text</label>
         <textarea
           id="request-textarea"
           class="request-textarea"
           placeholder="Paste a client message here (e.g., &quot;Build a modern website quickly.&quot;)..."
-          rows="12"
+          rows="11"
+          maxlength="50000"
         ></textarea>
         <div class="input-footer">
           <span class="shortcut-hint">Tip: Press Ctrl+Enter (or Cmd+Enter) to analyze</span>
@@ -52,11 +73,14 @@
       </div>
 
       <div id="locked-stage" class="locked-stage hidden">
-        <div class="locked-bar">
+        <div class="locked-bar no-print">
           <span class="lock-pill">Locked Verbatim</span>
-          <span class="legend-amber"><mark class="vague-highlight">Highlighted</mark> = vague wording</span>
+          <div class="legend-group">
+            <span class="legend-item"><mark class="vague-highlight">Amber</mark> = unclear</span>
+            <span class="legend-item"><mark class="confirmed-highlight">Green</mark> = confirmed</span>
+          </div>
         </div>
-        <div id="verbatim-display" class="verbatim-display" aria-label="Locked original request with vague terms highlighted"></div>
+        <div id="verbatim-display" class="verbatim-display" aria-label="Locked original request with highlighted quotes"></div>
       </div>
     </section>
 
@@ -65,7 +89,7 @@
       <div class="pane-header">
         <div>
           <h2 id="right-pane-title">2. Structured BriefReady Output</h2>
-          <p class="pane-hint">Verified quotes, ambiguity flags, and client-ready questions</p>
+          <p class="pane-hint">Click any quote to highlight it in the original request</p>
         </div>
         <div id="summary-pills" class="summary-pills hidden">
           <span id="pill-confirmed" class="pill pill-green">0 Confirmed</span>
@@ -74,12 +98,12 @@
         </div>
       </div>
 
-      <div id="empty-output" class="empty-output">
+      <div id="empty-output" class="empty-output no-print">
         <div class="empty-card">
           <h3>Ready to review a client request</h3>
-          <p>Paste a message on the left or click <strong>Load Example</strong>, then click <strong>Analyze Request</strong>.</p>
+          <p>Select a project type, paste a message on the left or click <strong>Load Example</strong>, then click <strong>Analyze Request</strong>.</p>
           <ul>
-            <li><span class="badge badge-green">Confirmed</span> Exact quotes backed by the client's words</li>
+            <li><span class="badge badge-green">Confirmed</span> Exact quotes synced to the original text</li>
             <li><span class="badge badge-amber">Unclear</span> Vague terms flagged with why they need clarity</li>
             <li><span class="badge badge-red">Missing</span> 6 core brief dimensions checked — never invented</li>
           </ul>
@@ -87,6 +111,12 @@
       </div>
 
       <div id="output-content" class="output-content hidden">
+        <!-- Print Header (visible only when printing) -->
+        <div class="print-only print-doc-header">
+          <h1>BriefReady — Project Brief &amp; Clarification Questions</h1>
+          <p id="print-meta-line"></p>
+        </div>
+
         <!-- Status Breakdown -->
         <section class="card" aria-labelledby="status-heading">
           <h3 id="status-heading" class="card-title">Status Breakdown</h3>
@@ -94,7 +124,7 @@
           <div class="status-group">
             <h4 class="status-label">
               <span class="badge badge-green">Confirmed</span>
-              <span class="status-desc">Explicitly stated in the original request</span>
+              <span class="status-desc">Explicitly stated (click to locate quote)</span>
             </h4>
             <ul id="confirmed-list" class="status-list"></ul>
           </div>
@@ -102,7 +132,7 @@
           <div class="status-group">
             <h4 class="status-label">
               <span class="badge badge-amber">Unclear</span>
-              <span class="status-desc">Vague wording requiring clarification</span>
+              <span class="status-desc">Vague wording (click to locate quote)</span>
             </h4>
             <ul id="unclear-list" class="status-list"></ul>
           </div>
@@ -120,16 +150,24 @@
         <section class="card" aria-labelledby="brief-heading">
           <div class="card-header-row">
             <h3 id="brief-heading" class="card-title">Editable Draft Brief &amp; Deliverables</h3>
-            <button type="button" id="copy-brief-btn" class="btn btn-secondary btn-sm">Copy Brief</button>
+            <div class="export-toolbar no-print">
+              <div class="segmented-control segmented-sm" role="radiogroup" aria-label="Client export format">
+                <button type="button" class="seg-btn active" data-export-format="whatsapp" aria-checked="true" role="radio">WhatsApp</button>
+                <button type="button" class="seg-btn" data-export-format="email" aria-checked="false" role="radio">Email</button>
+              </div>
+              <button type="button" id="copy-brief-btn" class="btn btn-secondary btn-sm">Copy Brief</button>
+              <button type="button" id="print-pdf-btn" class="btn btn-secondary btn-sm">Export / Print PDF</button>
+            </div>
           </div>
-          <p class="field-help">Contains only confirmed details and "To be confirmed" for unresolved items. Edit freely before sending.</p>
+          <p class="field-help no-print">Contains only confirmed details and "To be confirmed" for unresolved items. Edit freely before sending.</p>
           <label for="draft-brief-textarea" class="sr-only">Editable draft brief</label>
-          <textarea id="draft-brief-textarea" class="draft-textarea" rows="9"></textarea>
+          <textarea id="draft-brief-textarea" class="draft-textarea no-print" rows="9"></textarea>
+          <pre id="print-brief-mirror" class="print-only print-brief-mirror"></pre>
 
           <div class="deliverables-block">
             <div class="deliverables-header">
               <h4>Deliverables Checklist</h4>
-              <button type="button" id="add-deliverable-btn" class="btn-link">+ Add item</button>
+              <button type="button" id="add-deliverable-btn" class="btn-link no-print">+ Add item</button>
             </div>
             <ul id="deliverables-list" class="deliverables-list"></ul>
           </div>
@@ -139,11 +177,11 @@
         <section class="card" aria-labelledby="questions-heading">
           <div class="card-header-row">
             <h3 id="questions-heading" class="card-title">Prioritised Client Questions</h3>
-            <button type="button" id="copy-questions-btn" class="btn btn-secondary btn-sm">Copy Questions</button>
+            <button type="button" id="copy-questions-btn" class="btn btn-secondary btn-sm no-print">Copy Questions</button>
           </div>
-          <p class="field-help">Numbered, editable questions ready to send to your client.</p>
+          <p class="field-help no-print">Numbered, editable questions formatted for your selected export mode (<span id="questions-format-label">WhatsApp</span>).</p>
           <ol id="questions-list" class="questions-list"></ol>
-          <button type="button" id="add-question-btn" class="btn-link">+ Add question</button>
+          <button type="button" id="add-question-btn" class="btn-link no-print">+ Add question</button>
         </section>
       </div>
     </section>
