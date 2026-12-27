@@ -649,7 +649,7 @@ def get_llm_config() -> dict[str, str] | None:
         "adaption": "https://api.prod.adaptionlabs.ai/api/v1",
     }
     default_models = {
-        "gemini": "gemini-2.5-flash",
+        "gemini": "gemini-3.8-flash",
         "groq": "openai/gpt-oss-120b",
         "adaption": "deepseek-v4-flash",
     }
@@ -764,25 +764,31 @@ def _validate_and_normalize_ai_result(
     }
 
 
-def _analyze_with_llm(
-    request_text: str,
-    project_type: str,
-    config: dict[str, str],
-    fallback: dict[str, Any],
-) -> dict[str, Any]:
-    """Call any OpenAI-compatible chat completions endpoint and verify quotes strictly."""
-    type_label = PROJECT_TEMPLATES[project_type]["label"]
-    prompt = (
-        f"Analyze this raw client request for a '{type_label}' project and return ONLY valid JSON with keys "
-        '"confirmed" (list of {dimension, label, quote}), '
-        '"unclear" (list of {quote, reason}), and '
-        '"questions" (list of up to 6 short prioritised client questions). '
-        f"Allowed dimensions: {', '.join(CORE_DIMENSIONS)}. "
-        "Every quote MUST be an exact verbatim substring of the request. "
-        "Never invent facts.\n\n"
-        f"Request:\n{request_text}"
+def _discover_flash_model(config: dict[str, str]) -> str | None:
+    """Query OpenAI-compatible /models endpoint and pick an available flash model."""
+    req = urllib.request.Request(
+        f"{config['base_url']}/models",
+        headers={"Authorization": f"Bearer {config['api_key']}"},
+        method="GET",
     )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
 
+    models = [str(m.get("id", "")) for m in data.get("data", []) if isinstance(m, dict)]
+    flash_models = [
+        m.split("/")[-1]
+        for m in models
+        if "flash" in m.lower() and "tts" not in m.lower() and "image" not in m.lower()
+    ]
+    if not flash_models:
+        return None
+    # Prefer latest version (descending sort), avoiding lite/8b if a full flash model exists
+    full_flash = [m for m in flash_models if "lite" not in m.lower() and "8b" not in m.lower()]
+    candidates = sorted(full_flash or flash_models, reverse=True)
+    return candidates[0]
+
+
+def _post_chat_completion(config: dict[str, str], prompt: str) -> dict[str, Any]:
     payload = json.dumps(
         {
             "model": config["model"],
@@ -802,7 +808,42 @@ def _analyze_with_llm(
     )
 
     with urllib.request.urlopen(req, timeout=15) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _analyze_with_llm(
+    request_text: str,
+    project_type: str,
+    config: dict[str, str],
+    fallback: dict[str, Any],
+) -> dict[str, Any]:
+    """Call any OpenAI-compatible chat completions endpoint and verify quotes strictly."""
+    type_label = PROJECT_TEMPLATES[project_type]["label"]
+    prompt = (
+        f"Analyze this raw client request for a '{type_label}' project and return ONLY valid JSON with keys "
+        '"confirmed" (list of {dimension, label, quote}), '
+        '"unclear" (list of {quote, reason}), and '
+        '"questions" (list of up to 6 short prioritised client questions). '
+        f"Allowed dimensions: {', '.join(CORE_DIMENSIONS)}. "
+        "Every quote MUST be an exact verbatim substring of the request. "
+        "Never invent facts.\n\n"
+        f"Request:\n{request_text}"
+    )
+
+    active_config = dict(config)
+    try:
+        body = _post_chat_completion(active_config, prompt)
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and not os.getenv("LLM_MODEL", "").strip():
+            discovered = _discover_flash_model(active_config)
+            if discovered and discovered != active_config["model"]:
+                active_config["model"] = discovered
+                active_config["display_model"] = _format_model_display(discovered)
+                body = _post_chat_completion(active_config, prompt)
+            else:
+                raise
+        else:
+            raise
 
     content = body["choices"][0]["message"]["content"]
     parsed = json.loads(_strip_json_fences(content))
@@ -814,7 +855,7 @@ def _analyze_with_llm(
         request_text,
         project_type,
         fallback,
-        config["display_model"],
+        active_config["display_model"],
     )
 
 
@@ -863,16 +904,13 @@ def analyze_request(
             err_body = e.read().decode("utf-8", errors="replace").strip()
         except Exception:
             pass
-        detail = f"HTTP {e.code}: {err_body[:100]}" if err_body else f"HTTP {e.code}: {e.reason}"
+        detail = f"HTTP {e.code}: {err_body[:200]}" if err_body else f"HTTP {e.code}: {e.reason}"
         msg = f"[Live AI ERROR] {type(e).__name__}: {detail} (url={config['base_url']}/chat/completions, model={config['model']})"
         print(msg, flush=True)
         print(msg, file=sys.stderr, flush=True)
-        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable ({detail[:120]})"
         return fallback
     except Exception as e:
-        detail = f"{type(e).__name__}: {str(e)[:120]}"
         msg = f"[Live AI ERROR] {type(e).__name__}: {e} (url={config['base_url']}/chat/completions, model={config['model']})"
         print(msg, flush=True)
         print(msg, file=sys.stderr, flush=True)
-        fallback["status_message"] = f"Deterministic Engine — Live AI unavailable ({detail})"
         return fallback
