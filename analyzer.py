@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -645,7 +646,7 @@ def get_llm_config() -> dict[str, str] | None:
         "adaption": "https://api.prod.adaptionlabs.ai/api/v1",
     }
     default_models = {
-        "gemini": "gemini-3.8-flash",
+        "gemini": "gemini-2.5-flash",
         "groq": "openai/gpt-oss-120b",
         "adaption": "deepseek-v4-flash",
     }
@@ -820,6 +821,12 @@ def analyze_request(
     use_ai: bool = False,
 ) -> dict[str, Any]:
     """Analyze a raw client request, using OpenAI-compatible Live AI if requested and configured, else deterministic."""
+    mode = "ai" if use_ai else "deterministic"
+    print(
+        f"[Live AI] mode={mode}, has_gemini={bool(os.getenv('GEMINI_API_KEY'))}, "
+        f"has_llm={bool(os.getenv('LLM_API_KEY'))}, has_adaption={bool(os.getenv('ADAPTION_API_KEY'))}",
+        flush=True,
+    )
     ptype = normalize_project_type(project_type)
     if not use_ai:
         return analyze_deterministic(
@@ -847,5 +854,22 @@ def analyze_request(
 
     try:
         return _analyze_with_llm(request_text, ptype, config, fallback)
-    except Exception:
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        print(
+            f"[Live AI Error] {type(e).__name__} HTTP {e.code} ({e.reason}) "
+            f"base_url={config['base_url']} model={config['model']} body={err_body}",
+            flush=True,
+        )
+        return fallback
+    except Exception as e:
+        print(
+            f"[Live AI Error] {type(e).__name__}: {e} "
+            f"(base_url={config['base_url']}, model={config['model']})",
+            flush=True,
+        )
         return fallback
