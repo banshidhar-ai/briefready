@@ -679,6 +679,26 @@ def _strip_json_fences(raw_text: str) -> str:
     return cleaned
 
 
+VAGUE_TIMELINE_RE = re.compile(
+    r"^(?:asap|soon|quickly|urgent|urgently|fast|tbd|right\s+away|next\s+week|shortly|immediately)[.!?\s]*$",
+    re.IGNORECASE,
+)
+SPECIFIC_DATE_RE = re.compile(
+    r"(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|monday|tuesday|wednesday|thursday|friday|eod|eow|eom)",
+    re.IGNORECASE,
+)
+
+
+def _is_vague_timeline_quote(quote: str) -> bool:
+    """Return True if a Deadline/Timeline quote is vague with no concrete date or number."""
+    cleaned = quote.strip().rstrip(".!?,;:")
+    if VAGUE_TIMELINE_RE.match(cleaned):
+        return True
+    if not SPECIFIC_DATE_RE.search(cleaned):
+        return True
+    return False
+
+
 def _validate_and_normalize_ai_result(
     raw_data: dict[str, Any],
     request_text: str,
@@ -689,6 +709,8 @@ def _validate_and_normalize_ai_result(
     """Ensure AI output strictly obeys verbatim quoting and 6-dimension 'To be confirmed' rules."""
     confirmed: list[dict[str, Any]] = []
     seen_confirmed: set[tuple[str, str]] = set()
+    moved_vague_timelines: list[dict[str, Any]] = []
+
     for item in raw_data.get("confirmed", []):
         if not isinstance(item, dict):
             continue
@@ -698,6 +720,16 @@ def _validate_and_normalize_ai_result(
         span = _locate_quote_span(request_text, quote)
         if span and dimension in CORE_DIMENSIONS:
             exact_quote = request_text[span[0]:span[1]]
+            if dimension == "Deadline/Timeline" and _is_vague_timeline_quote(exact_quote):
+                moved_vague_timelines.append(
+                    {
+                        "quote": exact_quote,
+                        "reason": "Unbounded or urgent timeline without a concrete target date.",
+                        "start": span[0],
+                        "end": span[1],
+                    }
+                )
+                continue
             dedupe = (dimension, exact_quote.lower())
             if dedupe not in seen_confirmed:
                 seen_confirmed.add(dedupe)
@@ -717,6 +749,9 @@ def _validate_and_normalize_ai_result(
     unclear: list[dict[str, Any]] = []
     vague_spans: list[dict[str, Any]] = []
     seen_unclear: set[str] = set()
+    req_len = len(request_text.strip())
+    req_words = len(request_text.split())
+
     for item in raw_data.get("unclear", []):
         if not isinstance(item, dict):
             continue
@@ -725,6 +760,9 @@ def _validate_and_normalize_ai_result(
         span = _locate_quote_span(request_text, quote)
         if span and reason:
             exact_quote = request_text[span[0]:span[1]]
+            # Reject full-sentence unclear quotes; unclear must be short vague words/phrases
+            if (req_words >= 3 and len(exact_quote) >= 0.85 * req_len) or len(exact_quote.split()) > 5:
+                continue
             key = exact_quote.lower()
             if key not in seen_unclear:
                 seen_unclear.add(key)
@@ -737,6 +775,13 @@ def _validate_and_normalize_ai_result(
                 unclear.append(entry)
                 vague_spans.append(dict(entry))
 
+    for moved in moved_vague_timelines:
+        key = moved["quote"].lower()
+        if key not in seen_unclear:
+            seen_unclear.add(key)
+            unclear.append(moved)
+            vague_spans.append(dict(moved))
+
     if not unclear:
         unclear = [dict(u) for u in fallback["unclear"]]
         vague_spans = [dict(v) for v in fallback["vague_spans"]]
@@ -746,10 +791,19 @@ def _validate_and_normalize_ai_result(
     draft_brief = _build_draft_brief(confirmed, missing, project_type)
     deliverables = _build_deliverables(confirmed, project_type)
 
-    questions_raw = raw_data.get("questions", [])
-    questions = [str(q).strip() for q in questions_raw if str(q).strip()][:6]
-    if not questions:
-        questions = fallback["questions"]
+    questions: list[str] = []
+    for q in raw_data.get("questions", []):
+        if isinstance(q, dict):
+            text = str(
+                q.get("question") or q.get("text") or q.get("label") or q.get("prompt") or ""
+            ).strip()
+        elif isinstance(q, str):
+            text = q.strip()
+        else:
+            text = ""
+        if text:
+            questions.append(text)
+    questions = questions[:6] or fallback["questions"]
 
     return {
         "original_text": request_text,
@@ -824,13 +878,15 @@ def _analyze_with_llm(
 
     type_label = PROJECT_TEMPLATES[project_type]["label"]
     prompt = (
-        f"Analyze this raw client request for a '{type_label}' project and return ONLY valid JSON with keys "
-        '"confirmed" (list of {dimension, label, quote}), '
-        '"unclear" (list of {quote, reason}), and '
-        '"questions" (list of up to 6 short prioritised client questions). '
-        f"Allowed dimensions: {', '.join(CORE_DIMENSIONS)}. "
-        "Every quote MUST be an exact verbatim substring of the request. "
-        "Never invent facts.\n\n"
+        f"Analyze this raw client request for a '{type_label}' project and return ONLY valid JSON with keys:\n"
+        '- "confirmed": list of {"dimension", "label", "quote"}\n'
+        '- "unclear": list of {"quote", "reason"}\n'
+        '- "questions": flat JSON array of up to 6 plain strings (NO objects/dicts inside "questions")\n\n'
+        f"Allowed dimensions for confirmed: {', '.join(CORE_DIMENSIONS)}.\n"
+        "Rules:\n"
+        "1. Every quote MUST be an exact verbatim substring of the request. Never invent facts.\n"
+        '2. Every "unclear" quote MUST be ONLY the exact short vague word or phrase (1-4 words, e.g. "modern", "quickly", "clean", "ASAP", "sleek", "soon"), NEVER a full sentence.\n'
+        '3. Vague timeline words ("ASAP", "soon", "quickly", "urgent", "next week", "right away", "fast") MUST go under "unclear" and NEVER under "confirmed" Deadline/Timeline.\n\n'
         f"Request:\n{request_text}"
     )
 
